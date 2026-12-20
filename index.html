@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#171923">
+<title>Vocaloid Scrape Checker</title>
+<style>
+:root{color-scheme:dark;--bg:#10121a;--panel:#1a1e2b;--panel2:#22283a;--text:#f3f4f8;--muted:#aab1c3;--accent:#8b9cff;--line:#343b50;--good:#8ed6b0;--warn:#ffd18a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:850px;margin:auto;padding:20px 14px 48px}.hero{padding:22px 18px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(135deg,#222943,#171b29)}
+h1{font-size:clamp(23px,6vw,34px);margin:0 0 5px;letter-spacing:.3px}.sub{color:var(--muted);margin:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:16px;margin-top:14px}
+h2{font-size:17px;margin:0 0 12px}.muted{color:var(--muted);font-size:13px}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input[type=file],input[type=text],input[type=number]{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#111521;color:var(--text);font:inherit}
+input[type=number]{max-width:130px}
+button{border:0;border-radius:10px;padding:12px 15px;font:600 14px system-ui;cursor:pointer;background:var(--accent);color:#101426}
+button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.progress{height:10px;background:#0e111a;border-radius:20px;overflow:hidden;margin:12px 0 7px;border:1px solid var(--line)}
+.bar{height:100%;width:0;background:var(--accent);transition:width .12s}
+.status{font-size:13px;color:var(--muted)}.status strong{color:var(--text)}
+.results{display:flex;flex-direction:column;gap:9px;margin-top:12px}
+.result{background:#121724;border:1px solid var(--line);border-radius:10px;padding:11px;overflow-wrap:anywhere}
+.result small{display:block;color:var(--muted);margin-bottom:5px}
+.result pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.notice{border-left:3px solid var(--warn);padding:9px 11px;background:#292318;border-radius:7px;color:#f2d9b5;font-size:13px;margin-top:12px}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:22px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <h1>VOCALOID SCRAPE CHECKER</h1>
+    <p class="sub">Pesquisa local em coleções de metadados e arquivos TXT.</p>
+  </header>
+
+  <section class="card">
+    <h2>1. Escolher coleção</h2>
+    <p class="muted">Selecione o arquivo TXT armazenado no seu Android. O arquivo não é enviado para a internet.</p>
+    <label for="file">Arquivo de metadados (.txt)</label>
+    <input id="file" type="file" accept=".txt,text/plain">
+    <p id="fileInfo" class="status">Nenhum arquivo selecionado.</p>
+    <div class="notice">Para um arquivo de aproximadamente 0,94 GB, mantenha o Chrome aberto e evite bloquear a tela durante a pesquisa. A leitura pode demorar bastante.</div>
+  </section>
+
+  <section class="card">
+    <h2>2. Pesquisar</h2>
+    <label for="query">Palavras-chave (separe por vírgula)</label>
+    <input id="query" type="text" placeholder="Ex.: 初音ミク, Hatsune Miku, ID do vídeo" autocomplete="off">
+    <p class="muted">Você pode pesquisar várias palavras de uma vez. Separe cada termo com vírgula.</p>
+    <label for="matchMode">Como combinar as palavras?</label>
+    <select id="matchMode" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#111521;color:var(--text);font:inherit">
+      <option value="any">Qualquer uma (OR) — encontra linhas com pelo menos um termo</option>
+      <option value="all">Todas (AND) — encontra linhas que contêm todos os termos</option>
+    </select>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <div><label for="limit">Máximo de resultados exibidos</label><input id="limit" type="number" min="1" max="500" value="100"></div>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:28px"><input id="case" type="checkbox"> Diferenciar maiúsculas/minúsculas</label>
+    </div>
+    <div class="actions">
+      <button id="search" disabled>Pesquisar no TXT</button>
+      <button id="stop" class="secondary" disabled>Parar pesquisa</button>
+      <button id="clear" class="secondary">Limpar</button>
+    </div>
+    <div id="progressArea" class="hidden">
+      <div class="progress"><div id="bar" class="bar"></div></div>
+      <div id="status" class="status">Preparando...</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Resultados</h2>
+    <p id="summary" class="status">Os resultados aparecerão aqui.</p>
+    <div id="results" class="results"></div>
+    <div class="actions"><button id="export" class="secondary" disabled>Baixar resultados (.txt)</button></div>
+  </section>
+  <footer>Vocaloid Scrape Checker · Busca realizada localmente no navegador</footer>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ let file = null, stopRequested = false, found = [], scanning = false;
+ const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MiB
+ const fmt = n => n.toLocaleString('pt-BR');
+ const size = n => n >= 1024**3 ? (n/1024**3).toFixed(2)+' GB' : n >= 1024**2 ? (n/1024**2).toFixed(1)+' MB' : (n/1024).toFixed(1)+' KB';
+
+ $('file').addEventListener('change', () => {
+   file = $('file').files[0] || null;
+   $('fileInfo').textContent = file ? `${file.name} · ${size(file.size)}` : 'Nenhum arquivo selecionado.';
+   $('search').disabled = !file || scanning;
+ });
+ function setStatus(s){ $('status').textContent=s; }
+ function resetResults(){
+   found=[]; $('results').replaceChildren(); $('summary').textContent='Os resultados aparecerão aqui.';
+   $('export').disabled=true;
+ }
+ $('clear').onclick=()=>{ if(scanning) return; $('query').value=''; resetResults(); $('progressArea').classList.add('hidden'); $('bar').style.width='0%'; };
+ $('stop').onclick=()=>{stopRequested=true; $('stop').disabled=true; setStatus('Parando após o bloco atual...');};
+
+ $('search').onclick=async()=>{
+   if(!file || scanning) return;
+   const raw=$('query').value;
+   const terms=raw.split(',').map(s=>s.trim()).filter(Boolean);
+   if(!terms.length){ $('query').focus(); $('summary').textContent='Digite pelo menos uma palavra ou ID.'; return; }
+   const caseSensitive=$('case').checked;
+   const needles=terms.map(s=>caseSensitive?s:s.toLocaleLowerCase());
+   const mode=$('matchMode').value;
+   const max=Math.max(1,Math.min(500,Number.parseInt($('limit').value,10)||100));
+   resetResults(); scanning=true; stopRequested=false;
+   $('search').disabled=true; $('stop').disabled=false; $('progressArea').classList.remove('hidden');
+   let offset=0, lineNo=0, carry='', matches=0, bytesDone=0;
+   const decoder=new TextDecoder('utf-8',{fatal:false});
+   const started=Date.now();
+   try{
+     while(offset<file.size && !stopRequested && found.length<max){
+       const end=Math.min(offset+CHUNK_SIZE,file.size);
+       const chunk=await file.slice(offset,end).arrayBuffer();
+       let text=decoder.decode(chunk,{stream:end<file.size});
+       bytesDone=end; offset=end;
+       text=carry+text;
+       const lines=text.split(/\r\n|\n|\r/);
+       carry=lines.pop() ?? '';
+       for(const line of lines){
+         lineNo++;
+         const hay=caseSensitive ? line : line.toLocaleLowerCase();
+         const matched=mode==='all' ? needles.every(term=>hay.includes(term)) : needles.some(term=>hay.includes(term));
+         if(matched){
+           matches++;
+           found.push({lineNo,line});
+           const el=document.createElement('article'); el.className='result';
+           const meta=document.createElement('small'); meta.textContent='Linha aproximada '+fmt(lineNo);
+           const pre=document.createElement('pre'); pre.textContent=line.length>12000 ? line.slice(0,12000)+' … [linha muito longa, trecho cortado]' : line;
+           el.append(meta,pre); $('results').append(el);
+         }
+       }
+       const pct=file.size ? bytesDone/file.size*100 : 100;
+       $('bar').style.width=pct.toFixed(1)+'%';
+       setStatus(`${pct.toFixed(1)}% · ${size(bytesDone)} de ${size(file.size)} lidos · ${fmt(found.length)} resultado(s) exibido(s)`);
+       $('summary').textContent=`Encontrados até agora: ${fmt(found.length)} · Linhas examinadas: ${fmt(lineNo)}`;
+       // Give the browser time to update the interface between chunks.
+       await new Promise(resolve=>setTimeout(resolve,0));
+     }
+     if(!stopRequested && offset>=file.size && carry.length){
+       lineNo++;
+       const hay=caseSensitive ? carry : carry.toLocaleLowerCase();
+       const matched=mode==='all' ? needles.every(term=>hay.includes(term)) : needles.some(term=>hay.includes(term));
+       if(matched && found.length<max){
+         found.push({lineNo,line:carry});
+         const el=document.createElement('article'); el.className='result';
+         const meta=document.createElement('small'); meta.textContent='Linha aproximada '+fmt(lineNo);
+         const pre=document.createElement('pre'); pre.textContent=carry.length>12000?carry.slice(0,12000)+' … [linha muito longa, trecho cortado]':carry;
+         el.append(meta,pre); $('results').append(el);
+       }
+     }
+     const elapsed=((Date.now()-started)/1000).toFixed(1);
+     const ended=stopRequested?'Pesquisa interrompida.':offset>=file.size?'Pesquisa concluída.':'Limite de resultados atingido.';
+     setStatus(`${ended} ${size(bytesDone)} lidos em ${elapsed}s.`);
+     $('summary').textContent=`${fmt(found.length)} resultado(s) exibido(s) · ${fmt(lineNo)} linhas examinadas · ${terms.length} termo(s) (${mode==='all'?'todas as palavras':'qualquer palavra'}).`;
+     $('export').disabled=found.length===0;
+   }catch(err){
+     setStatus('Não foi possível continuar: '+(err && err.message ? err.message : String(err)));
+     $('summary').textContent='O navegador interrompeu a leitura. Tente novamente ou use um arquivo menor.';
+   }finally{
+     scanning=false; $('search').disabled=!file; $('stop').disabled=true;
+   }
+ };
+ $('export').onclick=()=>{
+   if(!found.length) return;
+   const content=found.map(x=>`Linha ${x.lineNo}\n${x.line}`).join('\n\n');
+   const blob=new Blob([content],{type:'text/plain;charset=utf-8'});
+   const url=URL.createObjectURL(blob); const a=document.createElement('a');
+   a.href=url; a.download='vocaloid-scrape-results.txt'; a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+})();
+</script>
+</body>
+</html>
